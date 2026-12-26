@@ -186,7 +186,7 @@ fi
 validate_build_mode
 
 BASE_CONFIG_FILE="$BASE_PATH/deconfig/common/compile_base.config"
-CONFIG_FRAGMENT_DIR="$BASE_PATH/deconfig/fragments"
+CONFIG_FRAGMENT_DIR="$BASE_PATH/deconfig/common"
 DEFAULT_CONFIG_FRAGMENTS=()
 ADD_CONFIG_FRAGMENT_LIST=()
 REMOVE_CONFIG_FRAGMENT_LIST=()
@@ -253,6 +253,22 @@ sync_x86_64_distfeeds
 
 if [[ $Build_Mod == "debug" ]]; then
     exit 0
+fi
+
+if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
+    bash "$BASE_PATH/ci/prepare_rust_host.sh" prepare "$BUILD_ROOT"
+    if [[ -f "$BUILD_ROOT/.wrt-rust-prebuilt-state" ]]; then
+        cleanup_rust_host_prebuilt() {
+            local exit_status=$?
+            trap - EXIT
+            if ! bash "$BASE_PATH/ci/prepare_rust_host.sh" cleanup "$BUILD_ROOT"; then
+                echo "Failed to restore cached Rust host files." >&2
+                exit_status=1
+            fi
+            exit "$exit_status"
+        }
+        trap cleanup_rust_host_prebuilt EXIT
+    fi
 fi
 
 TARGET_DIR="$BUILD_ROOT/bin/targets"

@@ -8,11 +8,33 @@ on:
 
 permissions:
   actions: write
+  contents: write
 
 jobs:
   dispatch-build:
     runs-on: ubuntu-24.04
     steps:
+      # 先尝试合并上游 ZqinKing/wrt_release；只在无冲突时推送，冲突或推送失败（比如上游改了
+      # workflow 文件，GITHUB_TOKEN 无权推）就跳过，照常用现有 main 编译，不影响出固件。
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync upstream (clean merges only)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/ZqinKing/wrt_release.git
+          git fetch upstream main
+          behind=$(git rev-list --count HEAD..upstream/main)
+          echo "上游新提交数：$behind"
+          [ "$behind" -gt 0 ] || exit 0
+          if git merge --no-edit upstream/main; then
+            git push origin HEAD:main || echo "::warning::合并成功但推送失败（可能上游改了 workflow），本周跳过同步"
+          else
+            git merge --abort
+            echo "::warning::上游合并有冲突，本周跳过同步，需要手动合并"
+          fi
       # 每周用 main 分支（跟随 VIKINGYFY/immortalwrt owrt 最新源码）编译一次 RE-CS-07 固件。
       - name: Dispatch JDCloud build
         uses: actions/github-script@v7

@@ -66,3 +66,49 @@ bundle_openclash_core() {
     fi
     echo "已内置 OpenClash Meta 内核：mihomo $tag (${asset_digest:-no-digest})"
 }
+
+# 把 Docker 版集客AC（tearsful/gecoosac, arm64）镜像预装进固件：
+# 构建机拉镜像存成 /root/gecoosac.tar，首次开机等 dockerd（含 docker-loop 数据盘）就绪后
+# docker load 并以 host 网络、unless-stopped 启动。全程容错，拉取失败只跳过，不让编译失败。
+bundle_gecoosac_image() {
+    _jdcloud_extras_enabled || return 0
+
+    local image="tearsful/gecoosac:latest"
+    local files_dir="$BUILD_DIR/files"
+    local tar_path="$files_dir/root/gecoosac.tar"
+
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "警告：构建机没有 docker，跳过 gecoosac 镜像预装" >&2
+        return 0
+    fi
+    mkdir -p "$files_dir/root" || return 0
+    if ! docker pull --platform linux/arm64 "$image" >/dev/null 2>&1 ||
+       ! docker save "$image" -o "$tar_path" 2>/dev/null; then
+        rm -f "$tar_path"
+        echo "警告：拉取/保存 $image (arm64) 失败，跳过 gecoosac 镜像预装" >&2
+        return 0
+    fi
+
+    install -d "$files_dir/etc/init.d" "$files_dir/etc/rc.d" || return 0
+    cat >"$files_dir/etc/init.d/gecoosac-bootstrap" <<'BOOT'
+#!/bin/sh /etc/rc.common
+# 开机把预置的 Docker 版集客AC 镜像载入并启动（host 网络、掉线自启），已存在就跳过。
+START=99
+boot() {
+	(
+		i=0
+		while [ ! -S /var/run/docker.sock ] && [ "$i" -lt 300 ]; do sleep 5; i=$((i+5)); done
+		[ -S /var/run/docker.sock ] || exit 0
+		if [ -f /root/gecoosac.tar ] && ! docker image inspect tearsful/gecoosac:latest >/dev/null 2>&1; then
+			docker load -i /root/gecoosac.tar >/dev/null 2>&1
+		fi
+		if ! docker ps -a --format '{{.Names}}' | grep -qx gecoosac; then
+			docker run -d --name gecoosac --network host --restart unless-stopped tearsful/gecoosac:latest >/dev/null 2>&1
+		fi
+	) &
+}
+BOOT
+    chmod 0755 "$files_dir/etc/init.d/gecoosac-bootstrap"
+    ln -sf ../init.d/gecoosac-bootstrap "$files_dir/etc/rc.d/S99gecoosac-bootstrap"
+    echo "已预装集客AC Docker 镜像：$image ($(du -h "$tar_path" | cut -f1))"
+}
