@@ -280,6 +280,10 @@ migrate_rust_package_helpers() {
     while IFS= read -r -d '' makefile; do
         if grep -Fq 'feeds/packages/lang/rust/rust-package.mk' "$makefile"; then
             sed -i "s/\$(RUST_ARCH_DEPENDS)/\$(RUST_PKG_DEPENDS)/g" "$makefile"
+            # 新 rust-package.mk 默认 --offline，要求自带 vendor 包；老式第三方包没有，放开联网拉 crate。
+            if ! grep -q '^CARGO_PKG_ARGS' "$makefile"; then
+                sed -i '/^include .*rust-package\.mk$/a CARGO_PKG_ARGS:=' "$makefile"
+            fi
         fi
         sed -i \
             -e 's|$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|$(TOPDIR)/include/rust-package.mk|g' \
