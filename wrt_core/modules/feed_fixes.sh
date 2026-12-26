@@ -268,3 +268,28 @@ fix_cups_libcups_avahi_depends() {
     echo "cups: added missing avahi deps to Package/libcups"
     return 0
 }
+
+# VIKINGYFY owrt 把 Rust 工具链从 feeds/packages/lang/rust 挪进了核心 include/。
+# 还引用旧路径的第三方包（如 sbwml/luci-app-quickfile）会报 rust-package.mk 不存在，这里统一改到新路径。
+migrate_rust_package_helpers() {
+    [ -f "$BUILD_DIR/include/rust-package.mk" ] || return 0
+    [ -f "$BUILD_DIR/feeds/packages/lang/rust/rust-package.mk" ] && return 0
+
+    local makefile
+    local count=0
+    while IFS= read -r -d '' makefile; do
+        if grep -Fq 'feeds/packages/lang/rust/rust-package.mk' "$makefile"; then
+            sed -i "s/\$(RUST_ARCH_DEPENDS)/\$(RUST_PKG_DEPENDS)/g" "$makefile"
+        fi
+        sed -i \
+            -e 's|$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|$(TOPDIR)/include/rust-package.mk|g' \
+            -e 's|$(TOPDIR)/feeds/packages/lang/rust/rust-host-build.mk|$(TOPDIR)/include/rust-host-build.mk|g' \
+            -e 's|$(TOPDIR)/feeds/packages/lang/rust/rust-values.mk|$(TOPDIR)/include/rust-values.mk|g' \
+            -e '/^PKG_BUILD_DEPENDS:=rust\/host$/d' \
+            -e 's|^PKG_BUILD_DEPENDS:=rust/host[[:blank:]]\+|PKG_BUILD_DEPENDS:=|' \
+            "$makefile" || return 1
+        count=$((count + 1))
+    done < <(find "$BUILD_DIR/package" "$BUILD_DIR/feeds" "$(get_custom_feed_source_dir)" -type f -name Makefile \
+        -exec grep -lZF -e 'feeds/packages/lang/rust/' -e 'PKG_BUILD_DEPENDS:=rust/host' {} + 2>/dev/null)
+    echo "已把 $count 个包的 Rust 引用迁移到 include/rust-*.mk。"
+}
